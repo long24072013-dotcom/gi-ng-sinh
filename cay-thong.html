@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cây thông mã QR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f1d3a;--ink:#f3f6ff;--red:#d3173a;--green:#1f7a3a;--card:rgba(16,26,52,.78);--line:rgba(255,255,255,.14)}
+*{box-sizing:border-box;min-width:0;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-tap-highlight-color:transparent}
+button{font:inherit;cursor:pointer;border:0;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#gl.drag{cursor:grabbing}
+#top{position:fixed;left:18px;top:16px;z-index:3;pointer-events:none;max-width:min(420px,calc(100vw - 36px))}
+#top h1{font-weight:800;font-size:clamp(26px,4.4vw,44px);line-height:1.05;letter-spacing:-.01em}
+#top h1 b{color:#ff6b7f}
+#top p{margin-top:6px;font-size:14px;color:#b9c5e6}
+#hint{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:3;background:var(--card);border:1px solid var(--line);backdrop-filter:blur(8px);padding:8px 16px;border-radius:999px;font-size:13px;color:#dfe6fa;white-space:nowrap;pointer-events:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:14px;color:#9fb0d8;z-index:1}
+</style>
+<div id="load">Đang dựng cây thông…</div>
+<canvas id="gl" aria-label="Cây thông 3D, nhìn từ trên xuống là mã QR"></canvas>
+<header id="top">
+  <h1>Cây thông <b>mã QR</b></h1>
+  <p>Xoay ngang là cây thông. Nhìn từ trên xuống là mã QR mở thiệp Giáng sinh.</p>
+</header>
+<div id="hint">Kéo để xoay · Chạm để xem mã QR</div>
+
+<style>
+#panel{position:fixed;right:16px;top:16px;z-index:4;width:290px;background:var(--card);border:1px solid var(--line);backdrop-filter:blur(12px);border-radius:18px;padding:14px;box-shadow:0 10px 34px rgba(0,0,0,.35);display:grid;gap:10px}
+#panel .url{font-size:11.5px;color:#c9d3ef;background:rgba(255,255,255,.07);border-radius:10px;padding:8px 10px;overflow-wrap:anywhere;line-height:1.35}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:rgba(255,255,255,.08);border-radius:12px;padding:3px;gap:3px}
+.seg button,.chips button{min-height:40px;border-radius:9px;background:transparent;font-size:13.5px;font-weight:600;color:#b9c5e6}
+.seg button.on{background:rgba(255,255,255,.16);color:#fff}
+.chips{display:flex;gap:6px}
+.chips button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:rgba(255,255,255,.07);font-weight:500;font-size:13px}
+.chips button i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.chips button.on{background:rgba(255,255,255,.2);color:#fff}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.acts button{min-height:42px;border-radius:12px;background:var(--red);color:#fff;font-weight:600;font-size:13.5px}
+.acts button+button{background:rgba(255,255,255,.12);border:1px solid var(--line)}
+button:focus-visible{outline:3px solid #f2b705;outline-offset:2px}
+#toast{position:fixed;left:50%;top:16px;transform:translate(-50%,-90px);transition:transform .4s;z-index:9;background:#fff;color:#0f1d3a;padding:9px 16px;border-radius:999px;font-size:13px}
+#toast.on{transform:translate(-50%,0)}
+@media (max-width:700px){
+ #panel{left:10px;right:10px;top:auto;bottom:10px;width:auto;padding:10px;gap:8px}
+ #panel .url{display:none}
+ #hint{bottom:auto;top:96px}
+ #top p{display:none}
+}
+</style>
+<aside id="panel">
+  <div class="seg" role="group" aria-label="Góc nhìn"><button id="vTree" class="on">🎄 Cây thông</button><button id="vQR">▦ Mã QR</button></div>
+  <div class="chips" id="themes" role="group" aria-label="Màu cây">
+    <button data-k="classic" class="on"><i style="background:#1d6b31"></i>Cổ điển</button>
+    <button data-k="frost"><i style="background:#1f5c6e"></i>Băng giá</button>
+    <button data-k="candy"><i style="background:#552a77"></i>Kẹo ngọt</button>
+  </div>
+  <div class="url" id="url"></div>
+  <div class="acts"><button id="copy">Sao chép link</button><button id="dl">Tải ảnh QR</button></div>
+</aside>
+<div id="toast"></div>
+
+<style>
+#modal{position:fixed;inset:0;z-index:20;background:rgba(20,28,22,.55);display:none;place-items:center;padding:20px}
+#modal.on{display:grid}
+#modal .box{background:#fff;color:#1c2a22;border-radius:20px;padding:18px;max-width:360px;width:100%;text-align:center;display:grid;gap:10px}
+#modal img{width:100%;border-radius:12px;image-rendering:pixelated}
+#modal p{font-size:13px;color:#56665c}
+#modal .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#modal .row button,#modal .row a{min-height:42px;border-radius:12px;background:#eeebe2;font-weight:600;font-size:13.5px;display:grid;place-items:center;text-decoration:none;color:var(--ink)}
+#modal .row a{background:var(--green);color:#fff}#modal .row button{color:#1c2a22}
+</style>
+<div id="modal" role="dialog" aria-modal="true" aria-label="Ảnh mã QR">
+  <div class="box">
+    <img id="qrImg" alt="Mã QR mở thiệp Giáng sinh">
+    <p>Nhấn giữ (điện thoại) hoặc chuột phải (máy tính) vào ảnh để lưu.</p>
+    <div class="row"><button id="mClose">Đóng</button><a id="mSave" download="ma-qr-giang-sinh.png">Tải xuống</a></div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const ROWS=["1111111011000100101110101111110000001100101111111", "1000001010001001101101101011001011111011101000001", "1011101010011101101010001011011100100001101011101", "1011101001101101111000001100001000111001001011101", "1011101000010001110100111110000000010100001011101", "1000001010111011001011100011010001110010001000001", "1111111010101010101010101010101010101010101111111", "0000000010110010000010100011011111011011000000000", "0011101010001110110101111111100000001001111100111", "0110100110110101100101000110011100011001011111000", "1010101010010110001100000101100101101010100000111", "1001100010101001111001100001001111000101000010000", "1001011111110100101001001101100010011101101101110", "1111100000100111110010011100111010000101001000100", "1111111111101010011011100111011111101011100100011", "0010100010000011100111010100000100100111111110000", "1010101110110001111110001100110111111011000001110", "0101010001001110111110010011100010111111001011110", "0110011001100010110100111100111011000001110001001", "0011110100100111010110111100111100100111001110001", "1010101111000101111100011011000111101110101100111", "1011110110110110011101011000000100010000011001000", "0111111110001010110101111110001101110010111111011", "0001100010101110111000100010001101010110100011001", "0111101011100111001111101010001000111100101010110", "1011100011001010100011100010101100010101100010000", "0100111111100110100010111111100001110011111110111", "1001100001110101100011111000101110000110110100001", "0011111001101111011101001101100100111011001111111", "1100110011101110100011101100100000001100101100010", "0011011110000111101101101000011011110010001110111", "0111100000110101010010111011100000101110110111011", "1000001100011100011010110001110111110111100011110", "1110010101011100100110001101001010000101101101100", "1100001001000011001010010111011111110001111010011", "0100100011001011011110111100100010100010010110011", "1011011010111011001001001100000101111101100111110", "0011010111110111111101011100100011011001011100100", "0100011010000000001000000011011111110011111101001", "0111000011001101101000101111100011000000000111011", "1110001000111001011111111110000000011101111110110", "0000000010111110001110100011111111010000100010010", "1111111001110011101110101010000100011100101011001", "1000001001001000010010100011111010000111100010000", "1011101010111001011110111110000000111111111110101", "1011101010101100101010000000101101011100110110001", "1011101011011000001111111010011010100011011100111", "1000001001111001110111000100101010100100011101001", "1111111000100001000010011100011100111000100010111"];
+{
+const LINK="https://long24072013-dotcom.github.io/gi-ng-sinh/Giang-sinh-gui-ban.html?v=2";
+const N=ROWS.length, Q=ROWS.map(r=>[...r].map(c=>c==="1"));
+const $=id=>document.getElementById(id);
+$("url").textContent=LINK;
+let s=1224;const rnd=()=>(s=(Math.imul(s,1664525)+1013904223)>>>0)/4294967296;
+const frac=x=>x-Math.floor(x);
+
+const TH={
+ classic:{core:0x0f3a1c,sprig:[0x2a7a37,0x23702f,0x318540,0x1d6629,0x3a8f46],orn:[0xd0142c,0xe0a81e,0xb50f25,0xd0142c,0xf2c94c],light:[0xffd58a,0xffe9b0,0xffc05c],finder:[0xb3122c,0x23408f,0xb3122c],trim:0xb3122c,bg:0x0f1d3a,dark:[0xb3122c,0x23408f,0x136f67,0x7a1f5c],lite:[0xf4e6c8,0xf5bccb,0xc4eadf,0xc7dbf6,0xfdf3d8]},
+ frost:{core:0x0f3340,sprig:[0x2f7686,0x286b7a,0x3a8494,0x21606f,0x4a92a2],orn:[0xdfe9f4,0x8fbfe6,0xc2cad6,0x5f93d0,0xffffff],light:[0xeaf6ff,0xbfe3ff,0xffffff],finder:[0x1d3f7a,0x46307a,0x1d3f7a],trim:0x2a5a8a,bg:0x0b2030,dark:[0x1d3f7a,0x46307a,0x14555f,0x23408f],lite:[0xe4eef8,0xeee8fa,0xdff3f1,0xf6f9fc,0xd6e6f6]},
+ candy:{core:0x2c1240,sprig:[0x5a2c82,0x4f2574,0x66349a,0x45206a,0x7440a8],orn:[0xff4f98,0xf3c13a,0xff8fc2,0x5fd6c4,0xffffff],light:[0xffd36b,0xffe59e,0xffb3d9],finder:[0xc2185b,0x1f6f6a,0xc2185b],trim:0xc2185b,bg:0x22113a,dark:[0xc2185b,0x1f6f6a,0x4a2a8a,0x9a1b4a],lite:[0xffd0e4,0xfde6ad,0xcff3ec,0xeadcff,0xffe2d0]}
+};
+let theme="classic";
+
+/* layout of the code */
+const AL=[6,24,42];
+const finder=(i,j)=>i<7&&j<7?0:i<7&&j>=N-7?1:i>=N-7&&j<7?2:-1;
+const reserved=(i,j)=>i<9&&j<9||i<9&&j>=N-8||i>=N-8&&j<9||i===6||j===6||AL.some(a=>AL.some(b=>!(a===6&&b===6)&&!(a===6&&b===42)&&!(a===42&&b===6)&&Math.abs(i-a)<=2&&Math.abs(j-b)<=2));
+const c=(N-1)/2, R=N*.46, H=N*1.02;
+const X=j=>j-c, Z=i=>i-c;
+const rad=(i,j)=>Math.hypot(i-c,j-c);
+
+/* stacked-cone heights: each tier slopes down, then the next tier starts higher */
+const P=3.6,A=2.4;
+const h=Q.map((row,i)=>row.map((d,j)=>{
+  if(!d||finder(i,j)>=0)return 0;
+  const r=rad(i,j);if(r>=R)return 0;
+  return Math.max(1.7,1.4+H*(1-r/R)-A*frac(r/P)*(1-r/R*.35)+(rnd()-.5)*.35);
+}));
+const hAt=(i,j)=>i<0||j<0||i>=N||j>=N?0:h[i][j];
+const darkAt=(i,j)=>i>=0&&j>=0&&i<N&&j<N&&Q[i][j];
+
+/* renderer */
+const cv=$("gl");
+const rd=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+rd.setPixelRatio(Math.min(devicePixelRatio||1,2));
+rd.shadowMap.enabled=true;rd.shadowMap.type=THREE.PCFSoftShadowMap;
+const sc=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(32,1,.5,4000);
+const hemi=new THREE.HemisphereLight(0xdfe8ff,0x2a3558,.62);sc.add(hemi);
+const sun=new THREE.DirectionalLight(0xffffff,.78);
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+const sb=N/2+6;Object.assign(sun.shadow.camera,{left:-sb,right:sb,top:sb,bottom:-sb,near:1,far:300});
+sun.shadow.bias=-.0008;sc.add(sun,sun.target);
+
+/* textures drawn on canvas */
+function tex(w,hh,draw){const k=document.createElement("canvas");k.width=w;k.height=hh;draw(k.getContext("2d"),w,hh);const t=new THREE.CanvasTexture(k);t.anisotropy=4;return t}
+const sprigTex=tex(256,128,(x,w,hh)=>{
+  x.lineCap="round";const m=hh/2;
+  x.strokeStyle="#cfcfcf";x.lineWidth=4;x.beginPath();x.moveTo(0,m);x.lineTo(w-8,m);x.stroke();
+  for(let k=0;k<70;k++){
+    const u=k/70,px=4+u*(w-20),len=(1-u*.55)*(m-8)*(.75+rnd()*.3);
+    for(const sd of[-1,1]){
+      const g=150+rnd()*105|0;x.strokeStyle=`rgb(${g},${g},${g})`;x.lineWidth=2.6;
+      x.beginPath();x.moveTo(px,m);x.lineTo(px+len*.55,m+sd*len);x.stroke();
+    }
+  }
+});
+const glowTex=tex(64,64,(x)=>{const g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,"rgba(255,255,255,1)");g.addColorStop(.25,"rgba(255,255,255,.55)");g.addColorStop(1,"rgba(255,255,255,0)");x.fillStyle=g;x.fillRect(0,0,64,64)});
+const flakeTex=tex(64,64,(x)=>{x.translate(32,32);x.strokeStyle="#fff";x.lineWidth=3;x.lineCap="round";for(let k=0;k<6;k++){x.rotate(Math.PI/3);x.beginPath();x.moveTo(0,0);x.lineTo(0,26);x.moveTo(0,15);x.lineTo(7,21);x.moveTo(0,15);x.lineTo(-7,21);x.stroke()}});
+const hollyTex=tex(128,64,(x)=>{x.fillStyle="#fff";x.beginPath();x.moveTo(2,32);for(let k=0;k<6;k++){const px=2+k*20;x.quadraticCurveTo(px+10,k%2?4:14,px+20,k%2?20:8)}x.lineTo(126,32);for(let k=5;k>=0;k--){const px=2+k*20;x.quadraticCurveTo(px+10,k%2?60:50,px,k%2?44:56)}x.closePath();x.fill()});
+
+/* instancing helper */
+const mtx=new THREE.Matrix4(),pos=new THREE.Vector3(),qt=new THREE.Quaternion(),scl=new THREE.Vector3(),eul=new THREE.Euler(0,0,0,"YZX"),col=new THREE.Color();
+function inst(geo,mat,list,cast,recv){
+  const m=new THREE.InstancedMesh(geo,mat,Math.max(1,list.length));m.count=list.length;
+  list.forEach((o,k)=>{eul.set(o.rx||0,o.ry||0,o.rz||0);qt.setFromEuler(eul);pos.set(o.x,o.y,o.z);scl.set(o.sx,o.sy,o.sz);mtx.compose(pos,qt,scl);m.setMatrixAt(k,mtx);m.setColorAt(k,col.set(0xffffff))});
+  m.castShadow=!!cast;m.receiveShadow=!!recv;sc.add(m);return m;
+}
+const box=new THREE.BoxGeometry(1,1,1);box.translate(0,.5,0);
+
+/* base: snowy plate with red and gold trim */
+const plateW=N+17;   /* wide snowy border: the code sits in the middle, big presents sit outside it */
+const plate=new THREE.Mesh(new THREE.BoxGeometry(plateW,1,plateW),new THREE.MeshLambertMaterial({color:0xffffff}));
+plate.position.y=-.5;plate.receiveShadow=true;sc.add(plate);
+const trimM=new THREE.MeshLambertMaterial({color:0xb3122c});
+const trim=new THREE.Mesh(new THREE.BoxGeometry(plateW+.6,.7,plateW+.6),trimM);trim.position.y=-1.25;sc.add(trim);
+const gold=new THREE.Mesh(new THREE.BoxGeometry(plateW+.62,.12,plateW+.62),new THREE.MeshLambertMaterial({color:0xe0b84a}));gold.position.y=-1.05;sc.add(gold);
+
+/* trunk */
+const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.42,.55,2.4,10),new THREE.MeshLambertMaterial({color:0x5a3a22}));
+sc.add(trunk);   /* placed under the tallest column once it is known */
+
+/* tree cores, finder blocks, holly on the low dark cells */
+const cores=[],finders=[],holly=[],hollyLeaves=[],berries=[];
+Q.forEach((row,i)=>row.forEach((d,j)=>{
+  if(!d)return;
+  const f=finder(i,j);
+  if(f>=0){finders.push({x:X(j),y:0,z:Z(i),sx:.98,sy:.55,sz:.98,f});return}
+  if(h[i][j]>0){const y0=Math.min(1.1,h[i][j]-.6);cores.push({i,j,x:X(j),y:y0,z:Z(i),sx:.99,sy:h[i][j]-y0-.12,sz:.99});return}
+  holly.push({x:X(j),y:0,z:Z(i),sx:.9,sy:.26,sz:.9});
+  for(let k=0;k<3;k++){const a=rnd()*Math.PI*2;hollyLeaves.push({x:X(j)+Math.cos(a)*.08,y:.3+k*.03,z:Z(i)+Math.sin(a)*.08,sx:.82,sy:.42,sz:1,rx:-Math.PI/2+(rnd()-.5)*.3,ry:a,rz:0,p:k})}
+  if(rnd()<.55)berries.push({x:X(j)+(rnd()-.5)*.3,y:.42,z:Z(i)+(rnd()-.5)*.3,sx:.11,sy:.11,sz:.11});
+}));
+const coreM=inst(box,new THREE.MeshLambertMaterial(),cores,true,true);
+const finderM=inst(box,new THREE.MeshLambertMaterial(),finders,true,true);
+const hollyM=inst(box,new THREE.MeshLambertMaterial({color:0x123d1f}),holly,true,true);
+const hollyLeafM=inst(new THREE.PlaneGeometry(1,1),new THREE.MeshLambertMaterial({map:hollyTex,alphaTest:.5,side:THREE.DoubleSide}),hollyLeaves,false,true);
+const sph=new THREE.SphereGeometry(1,16,12);
+const berryM=inst(sph,new THREE.MeshPhongMaterial({color:0xd0142c,shininess:80}),berries,false,false);
+
+/* branch sprigs on every exposed face, drooping outward */
+const sprigGeo=new THREE.PlaneGeometry(1,1);sprigGeo.translate(.5,0,0);sprigGeo.rotateX(-Math.PI/2);
+const sprigs=[],orns=[],starTop={x:0,z:0,h:0};
+const SIDES=[[0,1],[0,-1],[1,0],[-1,0]];
+cores.forEach(o=>{
+  const top=h[o.i][o.j];
+  if(top>starTop.h)Object.assign(starTop,{x:o.x,z:o.z,h:top});
+  SIDES.forEach(([di,dj])=>{
+    const ni=o.i+di,nj=o.j+dj,hn=hAt(ni,nj),nd=darkAt(ni,nj);
+    const yaw=Math.atan2(-di,dj);
+    for(let y=Math.max(o.y+.15,hn+.1);y<top-.05;y+=.3+rnd()*.12){
+      const lat=(rnd()-.5)*.6,droop=.45+rnd()*.35;
+      /* over a light cell the tips stop short, so the white cell stays open when seen from above */
+      const L=nd?Math.min(.95/Math.cos(droop),.6+rnd()*.5):.36/Math.cos(droop);
+      sprigs.push({x:o.x+dj*.32+lat*Math.abs(di),y,z:o.z+di*.32+lat*Math.abs(dj),sx:L,sy:1,sz:nd?.42+rnd()*.2:.4,ry:yaw+(nd?(rnd()-.5)*.5:0),rz:-droop,p:(rnd()*5)|0});
+      if(rnd()<.085&&y>1.6){
+        const big=nd&&hn<y-1.2,r=big?.42+rnd()*.16:.19+rnd()*.04,off=big?.6:.36;
+        orns.push({x:o.x+dj*off+lat*.6*Math.abs(di),y:y-.35-r,z:o.z+di*off+lat*.6*Math.abs(dj),sx:r,sy:r,sz:r,p:(rnd()*5)|0});
+      }
+    }
+  });
+  for(let k=0;k<4;k++){const a=k*Math.PI/2+rnd()*.8;sprigs.push({x:o.x,y:top-.06,z:o.z,sx:.44,sy:1,sz:.5,ry:a,rz:-.35-rnd()*.2,p:(rnd()*5)|0})}
+});
+const sprigM=inst(sprigGeo,new THREE.MeshLambertMaterial({map:sprigTex,alphaTest:.42,side:THREE.DoubleSide}),sprigs,true,true);
+const ornM=inst(sph,new THREE.MeshPhongMaterial({shininess:110,specular:0x888888}),orns,true,false);
+
+/* surface radius per height, for the light garland */
+const rAt=[];for(let k=0;k<=Math.ceil(H)*4+8;k++)rAt.push(0);
+cores.forEach(o=>{const r=rad(o.i,o.j)+.7,tp=h[o.i][o.j];for(let k=Math.ceil(o.y*4);k<=Math.floor(tp*4);k++)rAt[k]=Math.max(rAt[k],r)});
+const surf=y=>rAt[Math.max(0,Math.min(rAt.length-1,Math.round(y*4)))];
+const wire=[],bulbs=[];
+{
+  const turns=7,y0=2.4,y1=starTop.h-2.5,steps=1800,anchors=turns*9;
+  let last=null,acc=0;
+  for(let k=0;k<=steps;k++){
+    const u=k/steps,ang=u*turns*Math.PI*2+.4,yb=y0+(y1-y0)*u;
+    const sag=.55*Math.sin(Math.PI*frac(u*anchors))*(1-u*.5);
+    const y=yb-sag,r=Math.max(surf(y),surf(y+.5))+.15;
+    const p=new THREE.Vector3(Math.cos(ang)*r,y,Math.sin(ang)*r);
+    wire.push(p);
+    if(last){acc+=p.distanceTo(last);if(acc>.95){acc=0;bulbs.push({x:p.x,y:p.y-.08,z:p.z,sx:.11,sy:.11,sz:.11,p:bulbs.length%3,ph:rnd()*9})}}
+    last=p;
+  }
+}
+const wireMat=new THREE.LineBasicMaterial({color:0x8a7a3a,transparent:true,opacity:.75});
+sc.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(wire),wireMat));
+const bulbM=inst(new THREE.SphereGeometry(1,8,6),new THREE.MeshBasicMaterial({toneMapped:false}),bulbs,false,false);
+const halo=new Float32Array(bulbs.length*3),haloC=new Float32Array(bulbs.length*3);
+bulbs.forEach((b,k)=>{halo[k*3]=b.x;halo[k*3+1]=b.y;halo[k*3+2]=b.z});
+const haloG=new THREE.BufferGeometry();haloG.setAttribute("position",new THREE.BufferAttribute(halo,3));haloG.setAttribute("color",new THREE.BufferAttribute(haloC,3));
+const haloMat=new THREE.PointsMaterial({size:1.5,map:glowTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.85});
+sc.add(new THREE.Points(haloG,haloMat));
+
+/* star with glow */
+const sh=new THREE.Shape();
+for(let k=0;k<10;k++){const r=k%2?.7:1.7,a=Math.PI/2+k*Math.PI/5;k?sh.lineTo(Math.cos(a)*r,Math.sin(a)*r):sh.moveTo(Math.cos(a)*r,Math.sin(a)*r)}
+const sg=new THREE.ExtrudeGeometry(sh,{depth:.4,bevelEnabled:true,bevelSize:.14,bevelThickness:.14,bevelSegments:2});sg.center();
+const star=new THREE.Group();
+star.add(new THREE.Mesh(sg,new THREE.MeshPhongMaterial({color:0xffd23f,emissive:0xffb000,emissiveIntensity:.7,shininess:90})));
+const starGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xffd27a,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.9}));
+starGlow.scale.set(9,9,1);star.add(starGlow);
+star.position.set(starTop.x,starTop.h+1.9,starTop.z);sc.add(star);
+trunk.position.set(starTop.x,1.2,starTop.z);
+const glow=new THREE.PointLight(0xffd27a,1,26);glow.position.copy(star.position);sc.add(glow);
+
+/* gifts: each sits on a 2x2 block of cells that are all dark or all light, so the code reads the same from above */
+const gifts=[],ribbons=[],bows=[];
+{
+  const used=new Set(),cand=[];
+  for(let i=0;i<N-1;i++)for(let j=0;j<N-1;j++){
+    const cells=[[i,j],[i+1,j],[i,j+1],[i+1,j+1]],v=Q[i][j];
+    if(cells.some(([a,b])=>Q[a][b]!==v||reserved(a,b)))continue;
+    const r=rad(i+.5,j+.5);
+    if(v?(r<R+.6||r>R*1.45):(r<R*.35||r>R*1.35))continue;
+    if(!v&&cells.some(([a,b])=>SIDES.some(([di,dj])=>hAt(a+di,b+dj)>0&&hAt(a+di,b+dj)<2.2)))continue;
+    cand.push([i,j,v,rnd()]);
+  }
+  cand.sort((a,b)=>a[3]-b[3]);
+  let nd=0,nl=0;
+  for(const [i,j,v] of cand){
+    if(v?nd>=10:nl>=20)continue;
+    const cells=[[i,j],[i+1,j],[i,j+1],[i+1,j+1],[i-1,j],[i,j-1],[i+2,j],[i,j+2],[i-1,j+1],[i+1,j-1],[i+2,j+1],[i+1,j+2]].map(([a,b])=>a+","+b);
+    if(cells.some(k=>used.has(k)))continue;
+    cells.forEach(k=>used.add(k));v?nd++:nl++;
+    const x=X(j)+.5,z=Z(i)+.5,w=2.12,hh=v?1.1+rnd()*.6:1.3+rnd()*1;
+    gifts.push({x,y:0,z,sx:w,sy:hh,sz:w,dark:v,p:(rnd()*5)|0});
+    ribbons.push({x,y:0,z,sx:w+.04,sy:hh+.03,sz:.26,dark:v},{x,y:0,z,sx:.26,sy:hh+.03,sz:w+.04,dark:v});
+    bows.push({x:x-.26,y:hh+.2,z,sx:.34,sy:.34,sz:.34,rz:.6,dark:v},{x:x+.26,y:hh+.2,z,sx:.34,sy:.34,sz:.34,rz:-.6,dark:v});
+  }
+}
+/* big presents on the snowy border, outside the code */
+{
+  const e=N/2+4.6,spots=[[-.62,1,3.6,3.2],[-.28,1,2.6,2.2],[.08,1,3.2,4.2],[.42,1,2.4,2],[.7,1,3.4,2.8],[1,.55,2.8,3.4],[1,-.2,3,2.4],[-1,.3,3.2,3.6],[-1,-.45,2.4,2.2],[.25,-1,2.6,2.6],[-.55,-1,3,3]];
+  spots.forEach(([u,v,w,hh],k)=>{
+    const half=N/2;let x,z;
+    if(Math.abs(v)===1){x=u*half;z=v*(e+w/2)}else{x=u*(e+w/2);z=v*half}
+    const ry=(rnd()-.5)*.5;
+    gifts.push({x,y:0,z,sx:w,sy:hh,sz:w*(.85+rnd()*.3),ry,outer:true,p:k});
+    ribbons.push({x,y:0,z,sx:w+.05,sy:hh+.04,sz:.38,ry,outer:true,p:k},{x,y:0,z,sx:.38,sy:hh+.04,sz:w+.05,ry,outer:true,p:k});
+    bows.push({x:x-.42,y:hh+.36,z,sx:.55,sy:.55,sz:.55,rz:.6,ry,outer:true,p:k},{x:x+.42,y:hh+.36,z,sx:.55,sy:.55,sz:.55,rz:-.6,ry,outer:true,p:k});
+  });
+}
+const giftM=inst(box,new THREE.MeshLambertMaterial(),gifts,true,true);
+const ribM=inst(box,new THREE.MeshLambertMaterial(),ribbons,false,false);
+const bowM=inst(new THREE.TorusGeometry(1,.32,8,16),new THREE.MeshLambertMaterial(),bows,false,false);
+
+/* snow */
+const SN=900,sp=new Float32Array(SN*3),sv=new Float32Array(SN);
+for(let k=0;k<SN;k++){sp[k*3]=(rnd()-.5)*plateW*2.2;sp[k*3+1]=rnd()*H*1.4;sp[k*3+2]=(rnd()-.5)*plateW*2.2;sv[k]=1.2+rnd()*2.2}
+const sgeo=new THREE.BufferGeometry();sgeo.setAttribute("position",new THREE.BufferAttribute(sp,3));
+const snowMat=new THREE.PointsMaterial({size:.7,map:flakeTex,transparent:true,depthWrite:false,color:0xdde7ff,opacity:.8});
+sc.add(new THREE.Points(sgeo,snowMat));
+
+/* theme colouring */
+function applyTheme(k){
+  theme=k;const t=TH[k];
+  cores.forEach((o,n)=>coreM.setColorAt(n,col.set(t.core)));coreM.instanceColor.needsUpdate=true;
+  finders.forEach((o,n)=>finderM.setColorAt(n,col.set(t.finder[o.f])));finderM.instanceColor.needsUpdate=true;
+  sprigs.forEach((o,n)=>sprigM.setColorAt(n,col.set(t.sprig[o.p])));sprigM.instanceColor.needsUpdate=true;
+  hollyLeaves.forEach((o,n)=>hollyLeafM.setColorAt(n,col.set(t.sprig[o.p+1]).multiplyScalar(.75)));hollyLeafM.instanceColor.needsUpdate=true;
+  orns.forEach((o,n)=>ornM.setColorAt(n,col.set(t.orn[o.p])));ornM.instanceColor.needsUpdate=true;
+  const mix=[...t.dark,...t.lite.slice(0,3)];
+  gifts.forEach((o,n)=>giftM.setColorAt(n,col.set(o.outer?mix[o.p%mix.length]:o.dark?t.dark[o.p%t.dark.length]:t.lite[o.p])));giftM.instanceColor.needsUpdate=true;
+  ribbons.forEach((o,n)=>ribM.setColorAt(n,col.set(o.outer?(o.p%7>3?t.trim:0xf3d98a):o.dark?0xe0b84a:0xf3d98a)));ribM.instanceColor.needsUpdate=true;
+  bows.forEach((o,n)=>bowM.setColorAt(n,col.set(o.outer?(o.p%7>3?t.trim:0xf3d98a):o.dark?0xe0b84a:0xf3d98a)));bowM.instanceColor.needsUpdate=true;
+  hollyM.material.color.set(t.core);
+  trimM.color.set(t.trim);sc.background=new THREE.Color(t.bg);
+  document.body.style.background="#"+t.bg.toString(16).padStart(6,"0");
+  document.querySelectorAll("#themes button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
+}
+applyTheme("classic");
+
+/* camera rig: t=0 tree, t=1 straight above */
+let W=1,Hh=1,theta=.55,phi=1.12,t=0,tGoal=0,thetaFrom=0,idle=0;
+const lerp=(a,b,x)=>a+(b-a)*x,ease=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+function layout(){return W>700?{w:W-330,h:Hh-120,ox:-165,oy:50}:{w:W,h:Hh-270,ox:0,oy:-10}}
+function placeCam(){
+  const e=ease(t),L=layout();
+  const fov=Math.exp(lerp(Math.log(32),Math.log(1.2),e));   /* nearly orthographic from above, so deep gaps between branches stay visible */
+  const fitT=Math.max(H*1.62*Hh/L.h,plateW*1.3*Hh/L.w),fitQ=(N+10)*1.06*Hh/Math.min(L.w,L.h);
+  const dist=lerp(fitT,fitQ,e)/2/Math.tan(fov*Math.PI/360);
+  const ph=lerp(phi,.0001,e),th=lerp(theta,thetaFrom,e),ty=lerp(H*.34,0,e);
+  cam.fov=fov;cam.near=Math.max(.5,dist-plateW*2);cam.far=dist+plateW*4;
+  cam.position.set(Math.sin(ph)*Math.sin(th)*dist,ty+Math.cos(ph)*dist,Math.sin(ph)*Math.cos(th)*dist);
+  cam.up.set(-Math.cos(ph)*Math.sin(th),Math.sin(ph),-Math.cos(ph)*Math.cos(th));
+  cam.lookAt(0,ty,0);
+  cam.setViewOffset(W,Hh,-L.ox,-L.oy,W,Hh);cam.updateProjectionMatrix();
+  sun.position.set(lerp(18,.02,e),lerp(44,120,e),lerp(22,.03,e));
+  hemi.intensity=lerp(.62,.7,e);
+  const k=Math.max(.001,1-e*1.4);star.scale.setScalar(k);glow.intensity=k;
+  haloMat.opacity=.85*(1-e*.9);wireMat.opacity=.75*(1-e*.8);snowMat.opacity=.8*(1-e*.6);
+}
+function resize(){W=innerWidth;Hh=innerHeight;rd.setSize(W,Hh,false);cam.aspect=W/Hh;placeCam()}
+addEventListener("resize",resize);
+
+function setView(q){
+  tGoal=q?1:0;
+  if(q)thetaFrom=Math.round(theta/(2*Math.PI))*2*Math.PI;
+  $("vTree").classList.toggle("on",!q);$("vQR").classList.toggle("on",q);
+  $("hint").textContent=q?"Quét bằng camera điện thoại · Chạm để xem cây thông":"Kéo để xoay · Chạm để xem mã QR";
+}
+$("vTree").onclick=()=>setView(false);$("vQR").onclick=()=>setView(true);
+$("themes").onclick=e=>{const b=e.target.closest("button");b&&applyTheme(b.dataset.k)};
+
+/* pointer */
+let pd=null;
+cv.addEventListener("pointerdown",e=>{pd={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,tm:performance.now(),mv:false};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener("pointermove",e=>{
+  if(!pd)return;
+  if(!pd.mv&&Math.hypot(e.clientX-pd.x,e.clientY-pd.y)>6){pd.mv=true;cv.classList.add("drag");if(tGoal)setView(false)}
+  if(!pd.mv)return;
+  theta-=(e.clientX-pd.lx)*.007;phi=Math.min(1.45,Math.max(.3,phi-(e.clientY-pd.ly)*.005));
+  pd.lx=e.clientX;pd.ly=e.clientY;idle=0;
+});
+const up=()=>{if(pd&&!pd.mv&&performance.now()-pd.tm<450)setView(!tGoal);pd=null;cv.classList.remove("drag")};
+cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",()=>{pd=null;cv.classList.remove("drag")});
+
+/* toast, copy, QR image */
+let tt=0;const toast=m=>{const el=$("toast");el.textContent=m;el.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>el.classList.remove("on"),2600)};
+$("copy").onclick=async()=>{
+  try{await navigator.clipboard.writeText(LINK);toast("Đã sao chép link thiệp")}
+  catch{const r=document.createRange();r.selectNodeContents($("url"));const s=getSelection();s.removeAllRanges();s.addRange(r);toast("Link đã được bôi đen, bấm Sao chép")}
+};
+$("dl").onclick=()=>{
+  const px=14,q=4,k=document.createElement("canvas");k.width=k.height=(N+q*2)*px;
+  const x=k.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,k.width,k.height);
+  x.fillStyle="#0f2a18";Q.forEach((row,i)=>row.forEach((d,j)=>d&&x.fillRect((j+q)*px,(i+q)*px,px,px)));
+  const url=k.toDataURL("image/png");$("qrImg").src=url;$("mSave").href=url;$("modal").classList.add("on");
+};
+$("mClose").onclick=()=>$("modal").classList.remove("on");
+$("modal").onclick=e=>{if(e.target.id==="modal")$("modal").classList.remove("on")};
+
+/* loop */
+const clock=new THREE.Clock();let tm=0;
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function tick(dt){
+  tm+=dt;idle+=dt;
+  const st=dt/(reduce?.01:1.1);t=tGoal>t?Math.min(tGoal,t+st):Math.max(tGoal,t-st);
+  if(!pd&&tGoal===0&&t===0&&idle>1.5&&!reduce)theta+=dt*.16;
+  placeCam();star.rotation.y+=dt*.7;
+  const L=TH[theme].light;
+  for(let k=0;k<bulbs.length;k++){const o=bulbs[k],v=.55+.45*Math.sin(tm*2.4+o.ph);col.set(L[o.p]).multiplyScalar(.6+.6*v);bulbM.setColorAt(k,col);haloC[k*3]=col.r*v;haloC[k*3+1]=col.g*v;haloC[k*3+2]=col.b*v}
+  bulbM.instanceColor.needsUpdate=true;haloG.attributes.color.needsUpdate=true;
+  const a=sgeo.attributes.position.array;
+  for(let k=0;k<SN;k++){a[k*3+1]-=sv[k]*dt;a[k*3]+=Math.sin(tm*.7+k)*.2*dt;if(a[k*3+1]<0)a[k*3+1]=H*1.4}
+  sgeo.attributes.position.needsUpdate=true;
+}
+function frame(){tick(Math.min(clock.getDelta(),.05));rd.render(sc,cam)}
+resize();
+rd.setAnimationLoop(frame);
+$("load").remove();
+window.__tree={view:v=>{setView(v);t=v?1:0},theme:applyTheme,still:()=>rd.setAnimationLoop(null),draw:()=>{tick(.016);rd.render(sc,cam)},set:(a,b)=>{theta=a;phi=b},counts:()=>({cores:cores.length,sprigs:sprigs.length,orns:orns.length,bulbs:bulbs.length,gifts:gifts.length})};
+}
+</script>
+</body>
+</html>
